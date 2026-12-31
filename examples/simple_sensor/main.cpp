@@ -10,16 +10,57 @@ public:
 
 protected:
   /* ========================== custom logic here ========================== */
-  Trigger presence_alert, critical_batt;
+  Trigger presence_alert, critical_batt, power_alert;
   TimeSeriesData  battery_data;
+  bool was_on_usb = true;
+  bool power_msg_active = false;
+  char power_msg[48];
+
+  // Returns Sweden local offset (+3600 CET or +7200 CEST) from UTC epoch
+  int32_t getSwedenOffset(uint32_t utc) {
+    // Approximate EU DST: last Sunday of March to last Sunday of October
+    uint32_t days = utc / 86400UL;
+    uint32_t year = 1970 + (days * 400) / 146097;
+    uint32_t doy = days - ((year - 1970) * 365 + (year - 1969) / 4);
+    bool is_summer = (doy > 85 && doy < 300);  // late March through late October
+    return is_summer ? 7200 : 3600;
+  }
 
   void onSensorDataRead() override {
     float batt_voltage = getVoltage(TELEM_CHANNEL_SELF);
 
     battery_data.recordData(getRTCClock(), batt_voltage);   // record battery
     alertIf(batt_voltage < 3.4f, critical_batt, HIGH_PRI_ALERT, "Battery is critical!");
-    alertIf(sensors.isArmed() && sensors.isMotionDetected(), presence_alert, LOW_PRI_ALERT, "Motion detected!");
+
+    // Detect USB (4.24-4.26V) vs Battery (<=4.13V) switch
+    if (was_on_usb && batt_voltage < 4.16f && batt_voltage > 2.5f) {
+      was_on_usb = false;
+      snprintf(power_msg, sizeof(power_msg), "Power: Switched to BATTERY (%.2fV)", batt_voltage);
+      power_msg_active = true;
+    } else if (!was_on_usb && batt_voltage > 4.20f) {
+      was_on_usb = true;
+      snprintf(power_msg, sizeof(power_msg), "Power: USB 5V restored (%.2fV)", batt_voltage);
+      power_msg_active = true;
+    } else {
+      power_msg_active = false;
+    }
+    alertIf(power_msg_active, power_alert, HIGH_PRI_ALERT, power_msg);
+
+    // Format HH:MM:SS in Sweden local time
+    uint32_t utc_now = getRTCClock()->getCurrentTime();
+    char msg[48];
+    if (utc_now > 1700000000UL) {
+      uint32_t local_secs = utc_now + getSwedenOffset(utc_now);
+      uint8_t hh = (local_secs % 86400UL) / 3600;
+      uint8_t mm = (local_secs % 3600) / 60;
+      uint8_t ss = local_secs % 60;
+      snprintf(msg, sizeof(msg), "Motion detected! (%02u:%02u:%02u)", hh, mm, ss);
+    } else {
+      snprintf(msg, sizeof(msg), "Motion detected! (clock unsynced)");
+    }
+    alertIf(sensors.isArmed() && sensors.isMotionDetected(), presence_alert, LOW_PRI_ALERT, msg);
   }
+
 
   int querySeriesData(uint32_t start_secs_ago, uint32_t end_secs_ago, MinMaxAvg dest[], int max_num) override {
     battery_data.calcMinMaxAvg(getRTCClock(), start_secs_ago, end_secs_ago, &dest[0], TELEM_CHANNEL_SELF, LPP_VOLTAGE);
