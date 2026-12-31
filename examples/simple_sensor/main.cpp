@@ -13,16 +13,14 @@ protected:
   Trigger presence_alert, critical_batt, power_alert;
   TimeSeriesData  battery_data;
   bool was_on_usb = true;
-  bool power_msg_active = false;
+  uint8_t power_alert_hold_secs = 0;
   char power_msg[48];
 
-  // Returns Sweden local offset (+3600 CET or +7200 CEST) from UTC epoch
   int32_t getSwedenOffset(uint32_t utc) {
-    // Approximate EU DST: last Sunday of March to last Sunday of October
     uint32_t days = utc / 86400UL;
     uint32_t year = 1970 + (days * 400) / 146097;
     uint32_t doy = days - ((year - 1970) * 365 + (year - 1969) / 4);
-    bool is_summer = (doy > 85 && doy < 300);  // late March through late October
+    bool is_summer = (doy > 85 && doy < 300);
     return is_summer ? 7200 : 3600;
   }
 
@@ -32,21 +30,25 @@ protected:
     battery_data.recordData(getRTCClock(), batt_voltage);   // record battery
     alertIf(batt_voltage < 3.4f, critical_batt, HIGH_PRI_ALERT, "Battery is critical!");
 
-    // Detect USB (4.24-4.26V) vs Battery (<=4.13V) switch
-    if (was_on_usb && batt_voltage < 4.16f && batt_voltage > 2.5f) {
+    // Detect USB (4.24-4.26V) vs Battery (<=4.18V) with 20s hold so HIGH_PRI_ALERT finishes sending
+    if (was_on_usb && batt_voltage < 4.19f && batt_voltage > 2.5f) {
       was_on_usb = false;
       snprintf(power_msg, sizeof(power_msg), "Power: Switched to BATTERY (%.2fV)", batt_voltage);
-      power_msg_active = true;
-    } else if (!was_on_usb && batt_voltage > 4.20f) {
+      power_alert_hold_secs = 20;
+    } else if (!was_on_usb && batt_voltage > 4.22f) {
       was_on_usb = true;
       snprintf(power_msg, sizeof(power_msg), "Power: USB 5V restored (%.2fV)", batt_voltage);
-      power_msg_active = true;
-    } else {
-      power_msg_active = false;
+      power_alert_hold_secs = 20;
     }
-    alertIf(power_msg_active, power_alert, HIGH_PRI_ALERT, power_msg);
 
-    // Format HH:MM:SS in Sweden local time
+    if (power_alert_hold_secs > 0) {
+      alertIf(true, power_alert, HIGH_PRI_ALERT, power_msg);
+      power_alert_hold_secs--;
+    } else {
+      alertIf(false, power_alert, HIGH_PRI_ALERT, power_msg);
+    }
+
+    // Format HH:MM:SS in Sweden local time (only when RTC is synced past year 2023)
     uint32_t utc_now = getRTCClock()->getCurrentTime();
     char msg[48];
     if (utc_now > 1700000000UL) {
@@ -60,6 +62,7 @@ protected:
     }
     alertIf(sensors.isArmed() && sensors.isMotionDetected(), presence_alert, LOW_PRI_ALERT, msg);
   }
+
 
 
   int querySeriesData(uint32_t start_secs_ago, uint32_t end_secs_ago, MinMaxAvg dest[], int max_num) override {
