@@ -12,6 +12,7 @@ protected:
   /* ========================== custom logic here ========================== */
   Trigger presence_alert, critical_batt, power_alert;
   TimeSeriesData  battery_data;
+  bool power_initialized = false;
   bool was_on_usb = true;
   uint8_t power_alert_hold_secs = 0;
   char power_msg[48];
@@ -30,29 +31,34 @@ protected:
     battery_data.recordData(getRTCClock(), batt_voltage);   // record battery
     alertIf(batt_voltage < 3.4f, critical_batt, HIGH_PRI_ALERT, "Battery is critical!");
 
-    // Detect USB 5V loss/restore via HLK-LD2410C 5V radar heartbeat
-    bool usb_now = sensors.isRadarConnected();
-    if (was_on_usb && !usb_now) {
-      was_on_usb = false;
-      snprintf(power_msg, sizeof(power_msg), "Power: Switched to BATTERY (%.2fV)", batt_voltage);
-      power_alert_hold_secs = 25;
-    } else if (!was_on_usb && usb_now) {
-      was_on_usb = true;
-      snprintf(power_msg, sizeof(power_msg), "Power: USB 5V restored (%.2fV)", batt_voltage);
-      power_alert_hold_secs = 25;
+    // Wait 10s after boot so sensors.loop() settles before monitoring USB 5V changes
+    if (millis() > 10000) {
+      bool usb_now = sensors.isRadarConnected();
+      if (!power_initialized) {
+        was_on_usb = usb_now;
+        power_initialized = true;
+      } else if (was_on_usb && !usb_now) {
+        was_on_usb = false;
+        snprintf(power_msg, sizeof(power_msg), "Power: Switched to BATTERY (%.2fV)", batt_voltage);
+        power_alert_hold_secs = 2;
+      } else if (!was_on_usb && usb_now) {
+        was_on_usb = true;
+        snprintf(power_msg, sizeof(power_msg), "Power: USB 5V restored (%.2fV)", batt_voltage);
+        power_alert_hold_secs = 2;
+      }
     }
 
     if (power_alert_hold_secs > 0) {
-      alertIf(true, power_alert, HIGH_PRI_ALERT, power_msg);
+      alertIf(true, power_alert, LOW_PRI_ALERT, power_msg);
       power_alert_hold_secs--;
     } else {
-      alertIf(false, power_alert, HIGH_PRI_ALERT, power_msg);
+      alertIf(false, power_alert, LOW_PRI_ALERT, power_msg);
     }
 
-    // Format HH:MM:SS in Sweden local time (only when RTC is synced past year 2023)
+    // Format HH:MM:SS in Sweden local time (only when RTC is synced past Jan 1, 2027)
     uint32_t utc_now = getRTCClock()->getCurrentTime();
     char msg[48];
-    if (utc_now > 1700000000UL) {
+    if (utc_now > 1798700000UL) {
       uint32_t local_secs = utc_now + getSwedenOffset(utc_now);
       uint8_t hh = (local_secs % 86400UL) / 3600;
       uint8_t mm = (local_secs % 3600) / 60;
