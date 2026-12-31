@@ -8,6 +8,7 @@ class MotionSensorManager : public SensorManager {
   bool _armed;
   bool _motionDetected;
   unsigned long _distanceCm;
+  unsigned long _lastFrameMs;
 public:
   MotionSensorManager();
   bool begin() override;
@@ -17,4 +18,5 @@ public:
   bool isMotionDetected() const { return _motionDetected; }
   bool isArmed() const { return _armed; }
   void setArmed(bool armed) { _armed = armed; }
+  bool isRadarConnected() const { return _lastFrameMs > 0 && (millis() - _lastFrameMs) < 3000; }
 };

@@ -30,15 +30,16 @@ protected:
     battery_data.recordData(getRTCClock(), batt_voltage);   // record battery
     alertIf(batt_voltage < 3.4f, critical_batt, HIGH_PRI_ALERT, "Battery is critical!");
 
-    // Detect USB (4.24-4.26V) vs Battery (<=4.18V) with 20s hold so HIGH_PRI_ALERT finishes sending
-    if (was_on_usb && batt_voltage < 4.19f && batt_voltage > 2.5f) {
+    // Detect USB 5V loss/restore via HLK-LD2410C 5V radar heartbeat
+    bool usb_now = sensors.isRadarConnected();
+    if (was_on_usb && !usb_now) {
       was_on_usb = false;
       snprintf(power_msg, sizeof(power_msg), "Power: Switched to BATTERY (%.2fV)", batt_voltage);
-      power_alert_hold_secs = 20;
-    } else if (!was_on_usb && batt_voltage > 4.22f) {
+      power_alert_hold_secs = 25;
+    } else if (!was_on_usb && usb_now) {
       was_on_usb = true;
       snprintf(power_msg, sizeof(power_msg), "Power: USB 5V restored (%.2fV)", batt_voltage);
-      power_alert_hold_secs = 20;
+      power_alert_hold_secs = 25;
     }
 
     if (power_alert_hold_secs > 0) {
@@ -62,7 +63,6 @@ protected:
     }
     alertIf(sensors.isArmed() && sensors.isMotionDetected(), presence_alert, LOW_PRI_ALERT, msg);
   }
-
 
 
   int querySeriesData(uint32_t start_secs_ago, uint32_t end_secs_ago, MinMaxAvg dest[], int max_num) override {
