@@ -94,6 +94,18 @@ protected:
     }
     return false;  // not handled
   }
+  
+  bool handleIncomingMsg(ClientInfo& from, uint32_t timestamp, uint8_t* data, uint8_t flags, size_t len) override {
+    if (from.isAdmin() && len > 5 && memcmp(data, "time ", 5) == 0) {
+      uint32_t epoch = strtoul((const char*)&data[5], NULL, 10);
+      if (epoch > 1798700000UL) {
+        getRTCClock()->setCurrentTime(epoch);
+        return true;  // sends ACK back to Home Assistant
+      }
+    }
+    return false;
+  }
+
   /* ======================================================================= */
 };
 
