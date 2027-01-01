@@ -77,31 +77,41 @@ protected:
   }
 
   bool handleCustomCommand(uint32_t sender_timestamp, char* command, char* reply) override {
-    if (strcmp(command, "disarm") == 0) {    // example 'custom' command handling
-      sensors.setArmed(false);
-      strcpy(reply, "OK - now disarmed");
-      return true;   // handled
+    if (sender_timestamp > 1798700000UL) {
+      getRTCClock()->setCurrentTime(sender_timestamp);
     }
-    if (strcmp(command, "arm") == 0) {    // example 'custom' command handling
+
+    if (strcmp(command, "arm") == 0) {
       sensors.setArmed(true);
-      strcpy(reply, "OK - now armed");
-      return true;   // handled
-    }
-    if (strcmp(command, "config range") == 0) {
-      bool success = sensors.configureForMaxRange();
-      strcpy(reply, success ? "OK - configured for max range" : "ERR - unable to configure");
-      return true;   // handled
-    }
-    return false;  // not handled
-  }
-  
-  bool handleIncomingMsg(ClientInfo& from, uint32_t timestamp, uint8_t* data, uint8_t flags, size_t len) override {
-    if (from.isAdmin() && len > 5 && memcmp(data, "time ", 5) == 0) {
-      uint32_t epoch = strtoul((const char*)&data[5], NULL, 10);
+      strcpy(reply, "OK - armed");
+      return true;
+    } else if (strcmp(command, "disarm") == 0) {
+      sensors.setArmed(false);
+      strcpy(reply, "OK - disarmed");
+      return true;
+    } else if (strcmp(command, "config range") == 0) {
+      if (sensors.configureForMaxRange()) {
+        strcpy(reply, "OK - configured for max range");
+      } else {
+        strcpy(reply, "ERR - unable to configure");
+      }
+      return true;
+    } else if (strncmp(command, "time ", 5) == 0) {
+      uint32_t epoch = strtoul(&command[5], NULL, 10);
       if (epoch > 1798700000UL) {
         getRTCClock()->setCurrentTime(epoch);
-        return true;  // sends ACK back to Home Assistant
+        strcpy(reply, "OK - time synced");
+      } else {
+        strcpy(reply, "ERR - invalid time");
       }
+      return true;
+    }
+    return false;
+  }
+
+  bool handleIncomingMsg(ClientInfo& from, uint32_t timestamp, uint8_t* data, uint8_t flags, size_t len) override {
+    if (from.isAdmin() && timestamp > 1798700000UL) {
+      getRTCClock()->setCurrentTime(timestamp);
     }
     return false;
   }
